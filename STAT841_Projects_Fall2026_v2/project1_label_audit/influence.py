@@ -1,20 +1,21 @@
-"""Stage B utility helpers — ΔÛ for minority-aware / balanced-accuracy ranking.
+"""Stage B utility helpers — ΔÛ for shortlist re-ranking.
 
-Utility is (soft or hard) balanced accuracy on the allowed clean validation set.
-Positive ΔÛ means flipping that train label is estimated to help val BA.
+Primary utility (exact LOO on the Stage-A shortlist):
+  class-weighted validation log-loss reduction
+  ΔÛ_i = L_val(base) − L_val(flip i)
+  where L_val is sklearn log_loss with inverse-frequency class weights on
+  the clean validation set (Caleb-style). Positive ΔÛ means flipping i
+  is estimated to help the weighted val likelihood.
 
-Two estimators:
-  - estimate_label_flip_updates / estimate_utility_gains: one Newton-step
-    influence approximation (cheap, used as a fast fallback).
-  - exact_validation_utility_gains: LOO-style flip → refit → hard val BA
-    (preferred on a shortlist of ~200 candidates).
+Fallback (cheap Newton-step influence):
+  soft validation balanced-accuracy gain (same as archived Kai influence).
 
-Not used: Kai soft-BA × ensemble-disagreement product.
+Not used: Kai soft-BA × ensemble-disagreement product; hard val BA as Stage B.
 """
 
 import numpy as np
 from scipy.special import expit
-from sklearn.metrics import balanced_accuracy_score
+from sklearn.metrics import log_loss
 
 from common import classifier
 
@@ -62,10 +63,11 @@ def estimate_label_flip_updates(model, X_train, y_observed):
 
 
 def estimate_utility_gains(model, parameter_updates, X_validation, y_validation):
-    """ΔÛ_i: change in soft validation balanced accuracy if label i is flipped.
+    """Fallback ΔÛ_i: change in soft validation balanced accuracy if label i flips.
 
     Soft BA = average over validation classes of mean sigmoid(±margin).
     Positive values mean the approximate refit would improve val soft-BA.
+    Used only when exact LOO log-loss gains fail.
     """
     scaler = model.named_steps["standardscaler"]
     design = np.column_stack((scaler.transform(X_validation), np.ones(len(y_validation))))
@@ -78,11 +80,20 @@ def estimate_utility_gains(model, parameter_updates, X_validation, y_validation)
     return validation_weights @ (expit(updated_margins) - expit(margins[:, None]))
 
 
+def _class_balanced_val_weights(y_validation):
+    """Inverse-frequency weights so each class has equal total mass (Caleb-style)."""
+    y = np.asarray(y_validation)
+    n = len(y)
+    counts = np.bincount(y, minlength=2).astype(float)
+    return np.where(y == 1, n / (2.0 * counts[1]), n / (2.0 * counts[0]))
+
+
 def exact_validation_utility_gains(
     X_train, y_observed, X_validation, y_validation, indices
 ):
-    """LOO-style ΔÛ: for each index, flip → refit course LR → Δ hard val BA.
+    """LOO-style ΔÛ: for each index, flip → refit course LR → Δ weighted val log-loss.
 
+    ΔÛ_i = L_val(base) − L_val(after flipping i). Positive = estimated improvement.
     X_* are d-by-n as stored by the runner. ``indices`` is the Stage-A shortlist.
     Returns an array of length len(indices). No train oracle.
     """
@@ -90,16 +101,19 @@ def exact_validation_utility_gains(
     X_val = np.asarray(X_validation).T
     y = np.asarray(y_observed).copy()
     y_val = np.asarray(y_validation)
+    w_val = _class_balanced_val_weights(y_val)
 
-    base_pred = classifier().fit(X, y).predict(X_val)
-    base_ba = balanced_accuracy_score(y_val, base_pred)
+    base_model = classifier().fit(X, y)
+    base_prob = base_model.predict_proba(X_val)[:, 1]
+    base_loss = log_loss(y_val, base_prob, sample_weight=w_val, labels=[0, 1])
 
     gains = np.empty(len(indices), dtype=float)
     for j, i in enumerate(indices):
         old = int(y[i])
         y[i] = 1 - old
-        pred = classifier().fit(X, y).predict(X_val)
-        gains[j] = balanced_accuracy_score(y_val, pred) - base_ba
+        prob = classifier().fit(X, y).predict_proba(X_val)[:, 1]
+        loss = log_loss(y_val, prob, sample_weight=w_val, labels=[0, 1])
+        gains[j] = base_loss - loss
         y[i] = old
     return gains
 

@@ -4,5 +4,5 @@ P1 asymmetric 842 done
 P1 boundary 842 done
 P1 asymmetric 843 done
 P1 boundary 843 done
-{"release": "2.0", "project": 1, "split": "development", "seeds": [841, 842, 843], "student": true, "seconds": 6.03911233800001, "python": "3.12.3", "numpy": "2.5.5", "scipy": "1.18.1", "scikit_learn": "1.10.0", "rows": 144}
+{"release": "2.0", "project": 1, "split": "development", "seeds": [841, 842, 843], "student": true, "seconds": 6.588845575000008, "python": "3.12.3", "numpy": "2.5.5", "scipy": "1.18.1", "scikit_learn": "1.10.0", "rows": 144}
 Results: results/project1_hengyi_twostage_development

@@ -12,10 +12,11 @@ Formula (final permutation, not a single product score):
             SHORTLIST_K = 200 (constant; documented here).
 
   Stage B   For i ∈ S only:  u_i = ΔÛ_i
-            LOO-style val utility = hard balanced accuracy on clean val after
-            flipping y_i and refitting the course class-weighted LR.
-            (Influence soft-BA is available as a fast fallback; we do not use
-            Kai soft-BA × ensemble disagreement.)
+            Primary: LOO-style class-weighted validation log-loss reduction
+              ΔÛ_i = L_val(base) − L_val(flip i → refit course LR)
+              (Caleb-style inverse-frequency weights on clean val).
+            Fallback: Newton-step soft-BA gain if exact refits fail.
+            Not used: hard val BA; Kai soft-BA × ensemble disagreement.
 
   Final rank:
             order = argsort_desc(u_i for i in S)  ||  argsort_desc(a_j for j ∉ S)
@@ -47,7 +48,7 @@ def stage_a_scores(X_train, y_observed, X_validation, y_validation, p_oof):
 
 
 def stage_b_utility(X_train, y_observed, X_validation, y_validation, shortlist):
-    """ΔÛ on the shortlist: exact LOO val BA, else influence soft-BA fallback."""
+    """ΔÛ on the shortlist: exact weighted val log-loss Δ, else soft-BA fallback."""
     shortlist = np.asarray(shortlist, dtype=int)
     if len(shortlist) == 0:
         return np.array([], dtype=float)
