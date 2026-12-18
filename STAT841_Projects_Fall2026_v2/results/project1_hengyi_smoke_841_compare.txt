@@ -1,0 +1,24 @@
+
+Balanced accuracy (%) (mean across seeds)
+Scenario     Budget  Seeds      Student       Random  Uncertainty  Error score
+asymmetric        0      1      86.21%=      86.21%=      86.21%=      86.21%=
+asymmetric       25      1      88.83%*       86.21%       86.21%       87.96%
+asymmetric       50      1      89.12%*       86.21%       86.21%       87.96%
+asymmetric      100      1      89.70%*       86.50%       86.21%       89.12%
+boundary          0      1      83.55%=      83.55%=      83.55%=      83.55%=
+boundary         25      1      85.63%*       83.85%       83.55%       84.14%
+boundary         50      1      85.63%=       83.55%      85.63%=       83.55%
+boundary        100      1      86.50%*       83.26%       83.85%       84.43%
+
+Wrong labels found (mean across seeds)
+Scenario     Budget  Seeds      Student       Random  Uncertainty  Error score
+asymmetric        0      1        0.00=        0.00=        0.00=        0.00=
+asymmetric       25      1        22.00         2.00         3.00       24.00*
+asymmetric       50      1        41.00         2.00         3.00       43.00*
+asymmetric      100      1       76.00*         6.00         8.00        74.00
+boundary          0      1        0.00=        0.00=        0.00=        0.00=
+boundary         25      1       22.00*         2.00         2.00        10.00
+boundary         50      1       41.00*         6.00         7.00        21.00
+boundary        100      1       76.00*        15.00        15.00        35.00
+
+* Sole best   = Tied for best (at displayed precision)
