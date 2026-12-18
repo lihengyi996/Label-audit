@@ -1,20 +1,22 @@
-"""Estimate ΔÛ — the utility gain of correcting one training label.
+"""Stage B utility helpers — ΔÛ for minority-aware / balanced-accuracy ranking.
 
-Utility here is soft balanced accuracy on the allowed clean validation set
-(each class gets equal total weight; hard 0/1 decisions are smoothed with a
-sigmoid so the score is differentiable in the logistic parameters).
+Utility is (soft or hard) balanced accuracy on the allowed clean validation set.
+Positive ΔÛ means flipping that train label is estimated to help val BA.
 
-For each candidate i we:
-  1. Approximate the class-weighted logistic parameter shift if y_i flips.
-  2. Propagate that shift to validation margins.
-  3. Return the change in soft balanced accuracy (positive ⇒ helpful flip).
+Two estimators:
+  - estimate_label_flip_updates / estimate_utility_gains: one Newton-step
+    influence approximation (cheap, used as a fast fallback).
+  - exact_validation_utility_gains: LOO-style flip → refit → hard val BA
+    (preferred on a shortlist of ~200 candidates).
 
-This is the same spirit as Kai's influence helper, kept as a readable ΔÛ
-term for the expected-value score Score_i = P̂(wrong_i) × max(0, ΔÛ_i).
+Not used: Kai soft-BA × ensemble-disagreement product.
 """
 
 import numpy as np
 from scipy.special import expit
+from sklearn.metrics import balanced_accuracy_score
+
+from common import classifier
 
 
 def estimate_label_flip_updates(model, X_train, y_observed):
@@ -74,6 +76,32 @@ def estimate_utility_gains(model, parameter_updates, X_validation, y_validation)
     # Equal total weight per validation class; smooth the decision threshold.
     validation_weights = 0.5 / np.bincount(y_validation, minlength=2)[y_validation]
     return validation_weights @ (expit(updated_margins) - expit(margins[:, None]))
+
+
+def exact_validation_utility_gains(
+    X_train, y_observed, X_validation, y_validation, indices
+):
+    """LOO-style ΔÛ: for each index, flip → refit course LR → Δ hard val BA.
+
+    X_* are d-by-n as stored by the runner. ``indices`` is the Stage-A shortlist.
+    Returns an array of length len(indices). No train oracle.
+    """
+    X = np.asarray(X_train).T
+    X_val = np.asarray(X_validation).T
+    y = np.asarray(y_observed).copy()
+    y_val = np.asarray(y_validation)
+
+    base_pred = classifier().fit(X, y).predict(X_val)
+    base_ba = balanced_accuracy_score(y_val, base_pred)
+
+    gains = np.empty(len(indices), dtype=float)
+    for j, i in enumerate(indices):
+        old = int(y[i])
+        y[i] = 1 - old
+        pred = classifier().fit(X, y).predict(X_val)
+        gains[j] = balanced_accuracy_score(y_val, pred) - base_ba
+        y[i] = old
+    return gains
 
 
 # Back-compat alias used by archived Kai baseline snapshots.

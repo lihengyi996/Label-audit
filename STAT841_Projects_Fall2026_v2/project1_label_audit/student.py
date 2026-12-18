@@ -1,55 +1,95 @@
-"""Hengyi Li — expected-value static audit ranking for Project 1.
+"""Hengyi Li — two-stage static audit ranking for Project 1.
 
-Score_i ≈ P̂(wrong_i) × max(0, ΔÛ_i)
+Formula (final permutation, not a single product score):
 
-  P̂(wrong_i)  Probability the observed train label is incorrect, from the
-              runner's out-of-fold logistic probabilities (same units as the
-              course error_score baseline; see mislabel_prob.py).
+  Stage A   a_i = P̂(wrong_i)
+            OOF-based mislabel probability, Platt-calibrated on clean val
+            so P(y=1|x) is calibrated, then class-conditional:
+              y_obs=1 → 1−p_cal,  y_obs=0 → p_cal.
+            (No train oracle.)
 
-  ΔÛ_i        Approximate gain in soft validation balanced accuracy if we
-              flip label i, via one Newton step on the fixed class-weighted
-              logistic (see influence.py). Negative estimated gains are
-              clipped to zero so we never prioritize flips that look harmful.
+  Shortlist S = top SHORTLIST_K indices by a_i
+            SHORTLIST_K = 200 (constant; documented here).
 
-The runner calls rank(...) once, then audits the prefix of the returned
-permutation under budgets 0 / 25 / 50 / 100. No train oracle is used here.
+  Stage B   For i ∈ S only:  u_i = ΔÛ_i
+            LOO-style val utility = hard balanced accuracy on clean val after
+            flipping y_i and refitting the course class-weighted LR.
+            (Influence soft-BA is available as a fast fallback; we do not use
+            Kai soft-BA × ensemble disagreement.)
+
+  Final rank:
+            order = argsort_desc(u_i for i in S)  ||  argsort_desc(a_j for j ∉ S)
+            i.e. shortlist first by Stage B, remaining points by Stage A
+            (remaining treated as Stage-B utility 0 / unscored).
+
+This replaces the earlier single product Score = P(wrong)×ΔU.
 """
 
 import numpy as np
 
-from common import classifier
 from project1_label_audit.influence import (
     estimate_label_flip_updates,
     estimate_utility_gains,
+    exact_validation_utility_gains,
 )
-from project1_label_audit.mislabel_prob import probability_label_wrong
+from project1_label_audit.mislabel_prob import calibrated_probability_label_wrong
+from common import classifier
+
+# Top candidates from Stage A that receive Stage-B ΔÛ re-ranking.
+SHORTLIST_K = 200
 
 
-def expected_value_scores(X_train, y_observed, X_validation, y_validation, p_oof):
-    """Return the EV score for every training index (higher = audit sooner)."""
-    # Term 1: clear mislabel probability from OOF probs.
-    p_wrong = probability_label_wrong(y_observed, p_oof)
-
-    # Term 2: approximate utility of correcting each point on clean val soft-BA.
-    X = X_train.T
-    model = classifier().fit(X, y_observed)
-    parameter_updates = estimate_label_flip_updates(model, X, y_observed)
-    delta_u = estimate_utility_gains(
-        model, parameter_updates, X_validation.T, y_validation
+def stage_a_scores(X_train, y_observed, X_validation, y_validation, p_oof):
+    """P̂(wrong) for every training index (higher = more likely mislabeled)."""
+    return calibrated_probability_label_wrong(
+        y_observed, p_oof, X_train, X_validation, y_validation
     )
 
-    # Expected value of an audit: only count helpful estimated corrections.
-    return p_wrong * np.maximum(delta_u, 0.0)
+
+def stage_b_utility(X_train, y_observed, X_validation, y_validation, shortlist):
+    """ΔÛ on the shortlist: exact LOO val BA, else influence soft-BA fallback."""
+    shortlist = np.asarray(shortlist, dtype=int)
+    if len(shortlist) == 0:
+        return np.array([], dtype=float)
+    try:
+        return exact_validation_utility_gains(
+            X_train, y_observed, X_validation, y_validation, shortlist
+        )
+    except Exception:
+        # Cheap Newton-step soft-BA if exact refits fail for any reason.
+        X = X_train.T
+        model = classifier().fit(X, y_observed)
+        updates = estimate_label_flip_updates(model, X, y_observed)
+        all_u = estimate_utility_gains(
+            model, updates, X_validation.T, y_validation
+        )
+        return all_u[shortlist]
+
+
+def two_stage_order(stage_a, stage_b_on_shortlist, shortlist, rest):
+    """Concatenate Stage-B order of shortlist with Stage-A order of the rest."""
+    shortlist = np.asarray(shortlist, dtype=int)
+    rest = np.asarray(rest, dtype=int)
+    short_order = shortlist[np.argsort(-np.asarray(stage_b_on_shortlist), kind="stable")]
+    rest_order = rest[np.argsort(-np.asarray(stage_a)[rest], kind="stable")]
+    return np.concatenate([short_order, rest_order])
 
 
 def rank(X_train, y_observed, X_validation, y_validation, p_oof, seed):
-    """Return a permutation of 0..n-1, most valuable audits first.
+    """Return a permutation of 0..n-1: Stage-B shortlist, then Stage-A tail.
 
-    ``seed`` is unused: the ranking is deterministic given p_oof and the data.
-    Kept in the signature because the runner always passes it.
+    ``seed`` is unused (deterministic given data and p_oof); kept for the runner.
     """
-    del seed  # static EV score; no RNG
-    scores = expected_value_scores(
-        X_train, y_observed, X_validation, y_validation, p_oof
+    del seed
+    n = len(y_observed)
+    k = min(SHORTLIST_K, n)
+
+    a = stage_a_scores(X_train, y_observed, X_validation, y_validation, p_oof)
+    by_a = np.argsort(-a, kind="stable")
+    shortlist = by_a[:k]
+    rest = by_a[k:]
+
+    u_short = stage_b_utility(
+        X_train, y_observed, X_validation, y_validation, shortlist
     )
-    return np.argsort(-scores, kind="stable")
+    return two_stage_order(a, u_short, shortlist, rest)
