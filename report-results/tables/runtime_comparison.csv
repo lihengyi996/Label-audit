@@ -1,0 +1,11 @@
+scenario,method,selection_seconds_mean_over_seeds,selection_seconds_seed_841,selection_seconds_seed_842,selection_seconds_seed_843,fit_seconds_mean_over_seeds_and_budgets,note
+asymmetric,student,0.9543290710,0.9689976950,0.9410537040,0.9529358140,0.0038158178,selection_seconds identical across budgets (static ranking)
+asymmetric,random,0.0000000000,0.0000000000,0.0000000000,0.0000000000,0.0035633886,selection_seconds identical across budgets (static ranking)
+asymmetric,uncertainty,0.0231972200,0.0269739650,0.0214655190,0.0211521760,0.0035657044,selection_seconds identical across budgets (static ranking)
+asymmetric,error_score,0.0231972200,0.0269739650,0.0214655190,0.0211521760,0.0037996091,selection_seconds identical across budgets (static ranking)
+asymmetric,student_quota_control,0.9543290710,0.9689976950,0.9410537040,0.9529358140,0.0035995762,selection_seconds identical across budgets (static ranking)
+boundary,student,0.9746082370,0.9691860360,0.9839328880,0.9707057870,0.0037285931,selection_seconds identical across budgets (static ranking)
+boundary,random,0.0000000000,0.0000000000,0.0000000000,0.0000000000,0.0036544293,selection_seconds identical across budgets (static ranking)
+boundary,uncertainty,0.0221881190,0.0218087330,0.0229452290,0.0218103950,0.0036588758,selection_seconds identical across budgets (static ranking)
+boundary,error_score,0.0221881190,0.0218087330,0.0229452290,0.0218103950,0.0037318136,selection_seconds identical across budgets (static ranking)
+boundary,student_quota_control,0.9746082370,0.9691860360,0.9839328880,0.9707057870,0.0036599253,selection_seconds identical across budgets (static ranking)
